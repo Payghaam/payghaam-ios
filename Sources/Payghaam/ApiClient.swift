@@ -46,21 +46,26 @@ public struct PayghaamApiError: Error, LocalizedError {
 enum ApiClient {
     static var identityHash: String?
 
+    @discardableResult
     static func identify(
         config: PayghaamConfig,
         externalId: String? = nil,
         anonymousId: String? = nil,
         language: String? = nil,
         aliases: [[String: String]]? = nil,
-        deviceContext: [String: Any]? = nil
-    ) async throws {
+        deviceContext: [String: Any]? = nil,
+        subscriptions: [[String: Any]]? = nil
+    ) async throws -> SendOutcome {
         var body: [String: Any] = [:]
         if let externalId { body["externalId"] = externalId }
         if let anonymousId { body["anonymousId"] = anonymousId }
         if let language { body["language"] = language }
         if let aliases { body["aliases"] = aliases }
         deviceContext?.forEach { body[$0.key] = $0.value }
-        try await post(config: config, path: "/users", body: body)
+        // Every channel for this user rides the identify body: the server upserts
+        // each one in the same transaction it uses for /sdk/subscriptions.
+        if let subscriptions, !subscriptions.isEmpty { body["subscriptions"] = subscriptions }
+        return try await post(config: config, path: "/users", body: body)
     }
 
     static func addSubscription(
@@ -208,26 +213,32 @@ enum ApiClient {
 
     // Fire-and-forget path: send now, or park in the offline queue on a
     // retryable failure so offline activity isn't lost.
-    private static func post(config: PayghaamConfig, path: String, body: [String: Any]) async throws {
+    @discardableResult
+    private static func post(config: PayghaamConfig, path: String, body: [String: Any]) async throws -> SendOutcome {
         try await sendOrQueue(config: config, method: "POST", path: path, body: body)
     }
 
-    private static func put(config: PayghaamConfig, path: String, body: [String: Any]) async throws {
+    @discardableResult
+    private static func put(config: PayghaamConfig, path: String, body: [String: Any]) async throws -> SendOutcome {
         try await sendOrQueue(config: config, method: "PUT", path: path, body: body)
     }
 
+    /// Reports `.queued` rather than pretending a parked request was sent, so a
+    /// channel is only remembered as registered once the server has it.
     private static func sendOrQueue(
         config: PayghaamConfig,
         method: String,
         path: String,
         body: [String: Any]
-    ) async throws {
+    ) async throws -> SendOutcome {
         do {
             try await request(config: config, method: method, path: path, body: body)
             await OfflineQueue.flush(config: config)
+            return .sent
         } catch {
             guard OfflineQueue.isRetryable(error) else { throw error }
             OfflineQueue.enqueue(method: method, path: path, body: body)
+            return .queued
         }
     }
 

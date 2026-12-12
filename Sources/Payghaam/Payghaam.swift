@@ -18,8 +18,6 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     private var config: PayghaamConfig?
     private var externalId: String?
     private var consentGiven = true
-    private var pendingPushToken: String?
-    private var pendingLiveActivityStartToken: String?
     /// Update tokens that arrived before `login()`. Keyed by activity handle so
     /// a push-to-start that races identify still lands after the user is known.
     private var pendingLiveActivityUpdateTokens: [String: (token: String, attributesType: String?)] = [:]
@@ -30,6 +28,11 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     private var pendingTags: [String: Any?] = [:]
     private var tagDebounceTask: Task<Void, Never>?
     private let tagLock = NSLock()
+    private let channelRegistry = ChannelRegistry()
+    private lazy var identifyBatcher = IdentifyBatcher { [weak self] batch in
+        guard let self else { return .skipped }
+        return try await self.sendIdentify(batch)
+    }
 
     /// Invoked when the user taps a notification, with the full APNs payload —
     /// your custom `data` keys plus Payghaam's own `ek_*` keys.
@@ -71,6 +74,7 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     private override init() {
         super.init()
         externalId = UserDefaults.standard.string(forKey: "payghaam_external_id")
+        currentToken = UserDefaults.standard.string(forKey: Self.pushTokenKey)
         languageOverride = UserDefaults.standard.string(forKey: "payghaam_language")
         if let stored = UserDefaults.standard.string(forKey: "payghaam_anonymous_id"), !stored.isEmpty {
             anonymousId = stored
@@ -118,7 +122,13 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
         consentGiven = !config.requireConsent
     }
 
+    /// Tests only (internal, reached through `@testable import`). In a test
+    /// bundle with no host app, `UNUserNotificationCenter.current()` throws, so
+    /// `login()` could not be exercised at all.
+    var pushPermissionForTesting: String?
+
     private func pushPermissionLabel() async -> String? {
+        if let pushPermissionForTesting { return pushPermissionForTesting }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral: return "granted"
@@ -128,15 +138,12 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func pingDeviceContext(sessionStart: Bool = false) async {
-        guard canSend, let config else { return }
+        guard canSend, config != nil else { return }
         do {
             let countSession = sessionStart && sessions.noteForeground()
             let permission = await pushPermissionLabel()
-            try await ApiClient.identify(
-                config: config,
-                externalId: externalId,
-                anonymousId: anonymousId,
-                language: languageOverride,
+            try await identifyBatcher.add(
+                identity: currentIdentity,
                 deviceContext: DeviceContext.collect(
                     sessionStart: countSession,
                     pushPermission: permission,
@@ -150,23 +157,11 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Per-activity update tokens use their own route, so they cannot ride the
+    /// login identify. The push token, Live Activity start token and session ping
+    /// that used to be sent from here now go out inside `login()`'s one request.
     private func runPostLoginTasks() async {
         guard canSend else { return }
-        if let token = pendingPushToken ?? currentToken {
-            // Was `try?` — a 401/403 here meant the APNs token looked fine in
-            // the host app while the dashboard stayed empty. Log so integrators
-            // can see the failure next to their own token logs.
-            do {
-                try await registerPushToken(token)
-            } catch {
-                NSLog("[Payghaam] registerPushToken after login failed: \(error.localizedDescription)")
-            }
-        }
-        // Same reasoning as the push token: the system hands this over at launch,
-        // typically before the app knows who the user is, so it waits for login.
-        if let startToken = pendingLiveActivityStartToken {
-            await registerLiveActivityStartToken(startToken)
-        }
         let pendingUpdates = pendingLiveActivityUpdateTokens
         pendingLiveActivityUpdateTokens.removeAll()
         for (activityId, pending) in pendingUpdates {
@@ -176,7 +171,6 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
                 attributesType: pending.attributesType
             )
         }
-        await pingDeviceContext(sessionStart: true)
     }
 
     public func onForeground() async {
@@ -225,20 +219,23 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
         self.externalId = externalId
         ApiClient.identityHash = identityHash
         UserDefaults.standard.set(externalId, forKey: "payghaam_external_id")
-        guard canSend, let config else { return }
+        guard canSend, config != nil else { return }
+        // One request for everything login used to send separately: the
+        // anonymous→known link, the session ping, and the device push token
+        // (attached in sendIdentify). Sent now rather than after the batching
+        // window, because callers expect the link to be underway when this returns.
         do {
+            let countSession = sessions.noteForeground()
             let permission = await pushPermissionLabel()
-            try await ApiClient.identify(
-                config: config,
-                externalId: externalId,
-                anonymousId: anonymousId,
-                language: languageOverride,
+            await identifyBatcher.stage(
+                identity: currentIdentity,
                 deviceContext: DeviceContext.collect(
-                    sessionStart: false,
+                    sessionStart: countSession,
                     pushPermission: permission,
                     languageOverride: languageOverride
                 )
             )
+            try await identifyBatcher.flush()
         } catch {
             NSLog("[Payghaam] login identify link failed: \(error.localizedDescription)")
         }
@@ -246,13 +243,20 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     }
 
     public func logout() {
-        Task { await flushTags() }
         externalId = nil
         ApiClient.identityHash = nil
         UserDefaults.standard.removeObject(forKey: "payghaam_external_id")
         let newId = UUID().uuidString.lowercased()
         anonymousId = newId
         UserDefaults.standard.set(newId, forKey: "payghaam_anonymous_id")
+        let guest = currentIdentity
+        // Batches carry the identity they were staged for, so whatever is pending
+        // still goes to the user who is logging out.
+        Task {
+            await flushTags()
+            _ = try? await identifyBatcher.flush()
+            await handPushTokenToGuest(guest)
+        }
     }
 
     public func getAnonymousId() -> String {
@@ -315,47 +319,19 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     }
 
     public func addEmail(_ email: String) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.addSubscription(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            type: .email,
-            token: email
-        )
+        try await registerChannel(.email, token: email)
     }
 
     public func addSms(_ phone: String) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.addSubscription(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            type: .sms,
-            token: phone
-        )
+        try await registerChannel(.sms, token: phone)
     }
 
     public func removeEmail(_ email: String) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.removeSubscription(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            type: .email,
-            token: email
-        )
+        try await removeChannel(.email, token: email)
     }
 
     public func removeSms(_ phone: String) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.removeSubscription(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            type: .sms,
-            token: phone
-        )
+        try await removeChannel(.sms, token: phone)
     }
 
     public func trackEvent(_ name: String, properties: [String: Any]? = nil) async throws {
@@ -433,13 +409,12 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
                 tags: tags
             )
         } catch {
-            var body: [String: Any] = ["tags": tags, "anonymousId": anonymousId]
-            if let externalId { body["externalId"] = externalId }
-            OfflineQueue.enqueue(
-                method: "PUT",
-                path: "sdk/tags",
-                body: body
-            )
+            // Only a permanent rejection reaches here: sendOrQueue already parks
+            // retryable failures in the offline queue under the right path. This
+            // used to re-queue the payload as "sdk/tags", which the drain sent to
+            // /api/sdksdk/tags — a guaranteed 404 that existed only to be dropped.
+            // A payload the server refuses will not be accepted on replay either.
+            NSLog("[Payghaam] tag update rejected: \(error.localizedDescription)")
         }
     }
 
@@ -459,20 +434,12 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     /// Call from AppDelegate `didRegisterForRemoteNotificationsWithDeviceToken`.
     public func setDeviceToken(_ deviceToken: Data) async throws {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
-        currentToken = token
         try await registerPushToken(token)
     }
 
     public func registerPushToken(_ token: String) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.addSubscription(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            type: .iosPush,
-            token: token
-        )
-        pendingPushToken = nil
+        rememberPushToken(token)
+        try await registerChannel(.iosPush, token: token)
     }
 
     // MARK: - Live Activities
@@ -482,16 +449,9 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     ///
     /// Device-level subscription that can be registered even before login.
     public func registerLiveActivityStartToken(_ token: String) async {
-        guard canSend, let config else { return }
+        guard canSend, config != nil else { return }
         do {
-            try await ApiClient.addSubscription(
-                config: config,
-                externalId: externalId,
-                anonymousId: anonymousId,
-                type: .iosLiveActivityStart,
-                token: token
-            )
-            pendingLiveActivityStartToken = nil
+            try await registerChannel(.iosLiveActivityStart, token: token)
             NSLog("[Payghaam] IOS_LIVE_ACTIVITY_START registered (\(token.prefix(12))…)")
             postNotificationOnMain(
                 name: .payghaamLiveActivityStartToken,
@@ -646,48 +606,45 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     /// Clears the identity `persistBridgeConfig` set — call from a wrapper's
     /// `logout()`. `persistBridgeConfig` only ever *sets* `externalId` (so a
     /// repeated call can't accidentally wipe it); this is the explicit clear path.
-    public func clearBridgeIdentity() {
+    ///
+    /// Pass the anonymous id the wrapper itself rotated to. Wrappers keep their
+    /// own copy, and when each side minted its own at logout the two disagreed:
+    /// whatever the guest did through native (push token, events) landed on one
+    /// id, the wrapper's next login sent the other, and the server never merged
+    /// the guest into the account. Without an id, one is minted here, as before.
+    public func clearBridgeIdentity(anonymousId wrapperAnonymousId: String? = nil) {
         externalId = nil
         ApiClient.identityHash = nil
         UserDefaults.standard.removeObject(forKey: "payghaam_external_id")
-        let newId = UUID().uuidString.lowercased()
+        let newId = wrapperAnonymousId.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString.lowercased()
         anonymousId = newId
         UserDefaults.standard.set(newId, forKey: "payghaam_anonymous_id")
+        let guest = currentIdentity
+        Task {
+            _ = try? await identifyBatcher.flush()
+            await handPushTokenToGuest(guest)
+        }
     }
 
     /// Raw identify call — the wrapper's own device-context snapshot goes in `deviceContext`.
+    ///
+    /// Batched with channel registrations, so a wrapper's session ping and its
+    /// push/email/SMS registrations at launch leave as one request.
     public func bridgeIdentify(deviceContext: [String: Any]? = nil) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.identify(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            language: languageOverride,
-            deviceContext: deviceContext
-        )
+        guard canSend, config != nil else { return }
+        try await identifyBatcher.add(identity: currentIdentity, deviceContext: deviceContext ?? [:])
     }
 
     /// Generic channel subscription (push token, email, SMS) for the current user.
+    /// Wrappers route every registration through here, so they get batching,
+    /// unchanged-value skipping and queue supersession without their own copy.
     public func bridgeAddSubscription(type: SubscriptionType, token: String) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.addSubscription(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            type: type,
-            token: token
-        )
+        if type == .iosPush { rememberPushToken(token) }
+        try await registerChannel(type, token: token)
     }
 
     public func bridgeRemoveSubscription(type: SubscriptionType, token: String) async throws {
-        guard canSend, let config else { return }
-        try await ApiClient.removeSubscription(
-            config: config,
-            externalId: externalId,
-            anonymousId: anonymousId,
-            type: type,
-            token: token
-        )
+        try await removeChannel(type, token: token)
     }
 
     public func bridgeSetLanguage(_ language: String?) async throws {
@@ -714,6 +671,101 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     public func bridgeFlushQueue() async {
         guard let config else { return }
         await OfflineQueue.flush(config: config)
+    }
+
+    // MARK: - Batched identify and channel registration
+
+    private static let pushTokenKey = "payghaam_push_token"
+
+    private var currentIdentity: IdentifyBatch.Identity {
+        IdentifyBatch.Identity(externalId: externalId, anonymousId: anonymousId, language: languageOverride)
+    }
+
+    /// Move this device's push token off the user who just logged out, now.
+    ///
+    /// The server delivers to whichever profile holds the token. Logout used to
+    /// change only the local identity, so the token stayed on the old user until
+    /// the next session ping, and their notifications kept arriving on a phone
+    /// they had signed out of, possibly in someone else's hands. An identify for
+    /// the new guest carries the token (see `sendIdentify`), and the server moves
+    /// it to that guest.
+    ///
+    /// Skipped when someone logged in again before this ran: their login request
+    /// already carries the token to them, and sending this afterwards would pull
+    /// it back to the guest. The same check repeats in `sendIdentify`, which
+    /// attaches the token only to a batch for the current identity, in case a
+    /// login arrives while this is waiting to send.
+    private func handPushTokenToGuest(_ guest: IdentifyBatch.Identity) async {
+        guard canSend, config != nil, currentToken != nil, currentIdentity == guest else { return }
+        await identifyBatcher.stage(identity: guest, deviceContext: [:])
+        _ = try? await identifyBatcher.flush()
+    }
+
+    /// Persisted so the session ping at cold launch — which runs before APNs
+    /// hands the token over again — can still carry it.
+    private func rememberPushToken(_ token: String) {
+        currentToken = token
+        UserDefaults.standard.set(token, forKey: Self.pushTokenKey)
+    }
+
+    /// Queue a channel for the next identify, unless exactly this value already
+    /// reached the server for this user recently (see `ChannelRegistry`).
+    @discardableResult
+    private func registerChannel(_ type: SubscriptionType, token: String) async throws -> SendOutcome {
+        guard canSend, config != nil else { return .skipped }
+        let identity = currentIdentity
+        if channelRegistry.isFresh(identity: identity.key, type: type.rawValue, token: token) {
+            return .skipped
+        }
+        return try await identifyBatcher.add(
+            identity: identity,
+            channel: ["type": type.rawValue, "token": token]
+        )
+    }
+
+    private func removeChannel(_ type: SubscriptionType, token: String) async throws {
+        guard canSend, let config else { return }
+        // A pending add must reach the server before the remove does; otherwise
+        // add-then-remove within the batching window lands as remove-then-add and
+        // the channel the user just removed comes back.
+        _ = try? await identifyBatcher.flush()
+        channelRegistry.forget(identity: currentIdentity.key, type: type.rawValue)
+        try await ApiClient.removeSubscription(
+            config: config,
+            externalId: externalId,
+            anonymousId: anonymousId,
+            type: type,
+            token: token
+        )
+    }
+
+    private func sendIdentify(_ batch: IdentifyBatch) async throws -> SendOutcome {
+        guard canSend, let config else { return .skipped }
+        var channels = batch.channels
+        // The device push token rides on every identify for the current user.
+        // Delivery picks the endpoint with the newest `lastActiveAt`, and only a
+        // registration bumps it; skipping unchanged tokens without this would let
+        // a device registered once yesterday outrank the one in daily use. Only
+        // for the current user: a batch flushed at logout belongs to someone who
+        // no longer owns this device.
+        let push = SubscriptionType.iosPush.rawValue
+        if channels[push] == nil, batch.identity == currentIdentity, let token = currentToken {
+            channels[push] = ["type": push, "token": token]
+        }
+        let subscriptions = channels.keys.sorted().compactMap { channels[$0] }
+        let outcome = try await ApiClient.identify(
+            config: config,
+            externalId: batch.identity.externalId,
+            anonymousId: batch.identity.anonymousId,
+            language: batch.identity.language,
+            deviceContext: batch.deviceContext.isEmpty ? nil : batch.deviceContext,
+            subscriptions: subscriptions
+        )
+        // Only once the server has them: a queued request may yet be dropped.
+        if outcome == .sent {
+            channelRegistry.markSent(identity: batch.identity.key, subscriptions: subscriptions)
+        }
+        return outcome
     }
 
     // MARK: - UNUserNotificationCenterDelegate
