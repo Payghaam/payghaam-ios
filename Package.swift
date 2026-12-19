@@ -12,7 +12,10 @@ let package = Package(
         .testTarget(
             name: "PayghaamTests",
             dependencies: ["Payghaam"],
-            path: "Tests/PayghaamTests"
+            path: "Tests/PayghaamTests",
+            // in-app-cases.json is conformance/in-app/cases.json from the server
+            // repo, copied unchanged. Edit it there, never here.
+            resources: [.copy("Resources/in-app-cases.json")]
         ),
     ]
 )
