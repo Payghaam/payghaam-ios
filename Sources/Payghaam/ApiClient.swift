@@ -56,12 +56,15 @@ enum ApiClient {
         deviceContext: [String: Any]? = nil,
         subscriptions: [[String: Any]]? = nil
     ) async throws -> SendOutcome {
-        var body: [String: Any] = [:]
+        // Device context goes in first so the explicit fields win. It carries
+        // the phone's own language, and when it was applied last it replaced
+        // the language the user chose: a wrapper's profile sync landing a
+        // second after setLanguage put the server back to the device locale.
+        var body: [String: Any] = deviceContext ?? [:]
         if let externalId { body["externalId"] = externalId }
         if let anonymousId { body["anonymousId"] = anonymousId }
         if let language { body["language"] = language }
         if let aliases { body["aliases"] = aliases }
-        deviceContext?.forEach { body[$0.key] = $0.value }
         // Every channel for this user rides the identify body: the server upserts
         // each one in the same transaction it uses for /sdk/subscriptions.
         if let subscriptions, !subscriptions.isEmpty { body["subscriptions"] = subscriptions }
@@ -252,12 +255,38 @@ enum ApiClient {
         try await request(config: config, method: method, path: path, body: body)
     }
 
+    /// The in-app message list for one user. Never queued: an offline sync has
+    /// nothing to replay later, and the SDK falls back to the cached list.
+    static func syncInApp(
+        config: PayghaamConfig,
+        externalId: String?,
+        anonymousId: String?
+    ) async throws -> [String: Any] {
+        var body: [String: Any] = [:]
+        if let externalId { body["externalId"] = externalId }
+        if let anonymousId { body["anonymousId"] = anonymousId }
+        let data = try await requestData(config: config, method: "POST", path: "/in-app-messages/sync", body: body)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw URLError(.cannotParseResponse)
+        }
+        return json
+    }
+
     private static func request(
         config: PayghaamConfig,
         method: String,
         path: String,
         body: [String: Any]
     ) async throws {
+        _ = try await requestData(config: config, method: method, path: path, body: body)
+    }
+
+    private static func requestData(
+        config: PayghaamConfig,
+        method: String,
+        path: String,
+        body: [String: Any]
+    ) async throws -> Data {
         guard let url = URL(string: config.apiRoot + path) else { throw URLError(.badURL) }
         var req = URLRequest(url: url, timeoutInterval: config.timeout)
         req.httpMethod = method
@@ -273,5 +302,6 @@ enum ApiClient {
         guard (200..<300).contains(http.statusCode) else {
             throw PayghaamApiError(statusCode: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
         }
+        return data
     }
 }

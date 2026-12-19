@@ -63,6 +63,40 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
 
     public var isInitialized: Bool { config != nil }
 
+    /// In-app messages. See `PayghaamInApp`.
+    public private(set) lazy var inApp = PayghaamInApp(host: PayghaamInApp.Host(
+        sync: { [weak self] in
+            guard let self, self.canSend, let config = self.config else { throw URLError(.userAuthenticationRequired) }
+            return try await ApiClient.syncInApp(config: config, externalId: self.externalId, anonymousId: self.anonymousId)
+        },
+        track: { [weak self] name, properties in
+            guard let self, self.canSend, let config = self.config else { return }
+            let externalId = self.externalId
+            let anonymousId = self.anonymousId
+            Task { try? await ApiClient.track(config: config, name: name, externalId: externalId, anonymousId: anonymousId, properties: properties) }
+        },
+        addTag: { [weak self] key, value in
+            Task { try? await self?.addTag(key, value: value) }
+        },
+        removeTag: { [weak self] key in
+            Task { try? await self?.removeTag(key) }
+        },
+        trackEvent: { [weak self] name, properties in
+            Task { try? await self?.trackEvent(name, properties: properties) }
+        },
+        requestPush: { [weak self] in
+            await self?.requestPushFromMessage()
+        },
+        pushGranted: {
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            return status == .authorized || status == .provisional || status == .ephemeral
+        },
+        identityKey: { [weak self] in
+            guard let self else { return "" }
+            return self.externalId.map { "ext:\($0)" } ?? "anon:\(self.anonymousId)"
+        }
+    ))
+
     private var canSend: Bool {
         guard isInitialized else { return false }
         return !(config?.requireConsent == true && !consentGiven)
@@ -75,7 +109,7 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
         super.init()
         externalId = UserDefaults.standard.string(forKey: "payghaam_external_id")
         currentToken = UserDefaults.standard.string(forKey: Self.pushTokenKey)
-        languageOverride = UserDefaults.standard.string(forKey: "payghaam_language")
+        languageOverride = UserDefaults.standard.string(forKey: Self.languageKey)
         if let stored = UserDefaults.standard.string(forKey: "payghaam_anonymous_id"), !stored.isEmpty {
             anonymousId = stored
         } else {
@@ -100,6 +134,7 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { await self?.onForeground() }
+            MainActor.assumeIsolated { self?.inApp.appWillEnterForeground() }
         }
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
@@ -107,8 +142,10 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { await self?.flushTags() }
+            MainActor.assumeIsolated { self?.inApp.appDidEnterBackground() }
         }
         Task { await onForeground() }
+        inApp.appLaunched()
     }
 
     /// The state [initialize] sets up, minus delegate/foreground-observer
@@ -240,6 +277,7 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
             NSLog("[Payghaam] login identify link failed: \(error.localizedDescription)")
         }
         Task { await runPostLoginTasks() }
+        inApp.identityChanged()
     }
 
     public func logout() {
@@ -257,6 +295,12 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
             _ = try? await identifyBatcher.flush()
             await handPushTokenToGuest(guest)
         }
+        inApp.identityChanged()
+    }
+
+    /// The screen the user is on, for in-app messages limited to screens.
+    public func trackScreen(_ name: String?) {
+        inApp.setScreen(name)
     }
 
     public func getAnonymousId() -> String {
@@ -274,9 +318,9 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     public func setLanguage(_ language: String?) async throws {
         self.languageOverride = language
         if let language {
-            UserDefaults.standard.set(language, forKey: "payghaam_language")
+            UserDefaults.standard.set(language, forKey: Self.languageKey)
         } else {
-            UserDefaults.standard.removeObject(forKey: "payghaam_language")
+            UserDefaults.standard.removeObject(forKey: Self.languageKey)
         }
         guard canSend, let config else { return }
         try await ApiClient.identify(
@@ -336,6 +380,9 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
 
     public func trackEvent(_ name: String, properties: [String: Any]? = nil) async throws {
         guard canSend, let config else { return }
+        // Before the network: a message triggered by this event should not wait
+        // for the request, or fail to show because the device is offline.
+        inApp.logEvent(name, properties: properties)
         try await ApiClient.track(
             config: config,
             name: name,
@@ -415,6 +462,27 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
             // /api/sdksdk/tags — a guaranteed 404 that existed only to be dropped.
             // A payload the server refuses will not be accepted on replay either.
             NSLog("[Payghaam] tag update rejected: \(error.localizedDescription)")
+        }
+    }
+
+    /// An in-app button asking for push. iOS shows its own prompt only once;
+    /// after a "no", asking again does nothing, so the button opens the app's
+    /// notification settings instead of being a dead tap.
+    func requestPushFromMessage() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        switch status {
+        case .notDetermined:
+            _ = await requestPushPermission()
+        case .denied:
+            let raw: String
+            if #available(iOS 16.0, *) {
+                raw = UIApplication.openNotificationSettingsURLString
+            } else {
+                raw = UIApplication.openSettingsURLString
+            }
+            if let url = URL(string: raw) { await UIApplication.shared.open(url) }
+        default:
+            break
         }
     }
 
@@ -535,8 +603,15 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
 
     /// The same device/locale snapshot the SDK sends on `identify` calls,
     /// exposed for wrapper SDKs so they don't need to reimplement it.
+    ///
+    /// Reports the language set with `setLanguage` rather than the phone's:
+    /// wrappers send this snapshot on every profile sync, so the device locale
+    /// here silently undid the user's choice on the server.
     public static func deviceContextSnapshot(pushPermission: String? = nil) -> [String: Any] {
-        DeviceContext.collect(pushPermission: pushPermission)
+        DeviceContext.collect(
+            pushPermission: pushPermission,
+            languageOverride: UserDefaults.standard.string(forKey: languageKey)
+        )
     }
 
     public func reportPushReceipt(messageId: String, event: String, properties: [String: Any]? = nil) async {
@@ -599,7 +674,7 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
         }
         if let language {
             self.languageOverride = language
-            UserDefaults.standard.set(language, forKey: "payghaam_language")
+            UserDefaults.standard.set(language, forKey: Self.languageKey)
         }
     }
 
@@ -647,6 +722,12 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
         try await removeChannel(type, token: token)
     }
 
+    /// Wrappers own session timing (see `persistBridgeConfig`), so they start
+    /// the in-app session themselves, after their own session-start logic.
+    public func bridgeStartInAppSession() {
+        inApp.startSession()
+    }
+
     public func bridgeSetLanguage(_ language: String?) async throws {
         try await setLanguage(language)
     }
@@ -676,6 +757,7 @@ public final class Payghaam: NSObject, UNUserNotificationCenterDelegate {
     // MARK: - Batched identify and channel registration
 
     private static let pushTokenKey = "payghaam_push_token"
+    static let languageKey = "payghaam_language"
 
     private var currentIdentity: IdentifyBatch.Identity {
         IdentifyBatch.Identity(externalId: externalId, anonymousId: anonymousId, language: languageOverride)

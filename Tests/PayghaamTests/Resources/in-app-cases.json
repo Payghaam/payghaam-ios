@@ -1,0 +1,2617 @@
+{
+  "$comment": "Rules: conformance/in-app/README.md. Copy unchanged into each SDK; do not edit there.",
+  "version": 1,
+  "epoch": "2026-01-01T00:00:00Z",
+  "messageDefaults": {
+    "kind": "HTML",
+    "triggers": [
+      {
+        "type": "app_open"
+      }
+    ],
+    "screens": [],
+    "priority": 0,
+    "frequency": {
+      "maxImpressions": null,
+      "maxPerSession": null,
+      "minIntervalSeconds": null
+    },
+    "endsAt": null,
+    "conditions": {
+      "minSessionSeconds": null,
+      "minSecondsSinceLastInApp": null
+    },
+    "asksPushPermission": false
+  },
+  "cases": [
+    {
+      "name": "app_open shows the message when a session starts",
+      "messages": [
+        {
+          "id": "a"
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an event trigger shows only on its own event",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "add_to_cart"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "view_item",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "add_to_cart",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "event names are case-sensitive",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "Purchase"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "purchase",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "Purchase",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "eq is strict: the number 5 is not the string \"5\"",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy",
+              "where": [
+                {
+                  "property": "qty",
+                  "operator": "eq",
+                  "value": 5
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "qty": "5"
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "qty": 5
+          },
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "gt compares numbers only; a numeric string fails",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy",
+              "where": [
+                {
+                  "property": "total",
+                  "operator": "gt",
+                  "value": 100
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "total": "150"
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "total": 100
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "total": 100.5
+          },
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "gte, lt and lte hold at their boundaries as expected",
+      "messages": [
+        {
+          "id": "gte",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "g",
+              "where": [
+                {
+                  "property": "n",
+                  "operator": "gte",
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "lt",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "l",
+              "where": [
+                {
+                  "property": "n",
+                  "operator": "lt",
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "lte",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "le",
+              "where": [
+                {
+                  "property": "n",
+                  "operator": "lte",
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "g",
+          "properties": {
+            "n": 10
+          },
+          "expect": {
+            "displayed": "gte"
+          }
+        },
+        {
+          "at": 2,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "event",
+          "name": "l",
+          "properties": {
+            "n": 10
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 4,
+          "action": "event",
+          "name": "l",
+          "properties": {
+            "n": 9.99
+          },
+          "expect": {
+            "displayed": "lt"
+          }
+        },
+        {
+          "at": 5,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 6,
+          "action": "event",
+          "name": "le",
+          "properties": {
+            "n": 10
+          },
+          "expect": {
+            "displayed": "lte"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a missing property fails neq too",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy",
+              "where": [
+                {
+                  "property": "coupon",
+                  "operator": "neq",
+                  "value": "FREE"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "buy",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "coupon": "FREE"
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "coupon": "HALF"
+          },
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "property paths reach into nested objects",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy",
+              "where": [
+                {
+                  "property": "item.price",
+                  "operator": "gte",
+                  "value": 50
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "item": {
+              "price": 20
+            }
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "item": "shoes"
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "item": {
+              "price": 50
+            }
+          },
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "contains is a case-sensitive substring test on strings",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "search",
+              "where": [
+                {
+                  "property": "q",
+                  "operator": "contains",
+                  "value": "shoe"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "search",
+          "properties": {
+            "q": "Shoes"
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "search",
+          "properties": {
+            "q": [
+              "shoe"
+            ]
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "event",
+          "name": "search",
+          "properties": {
+            "q": "red shoes"
+          },
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "exists is false for null",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy",
+              "where": [
+                {
+                  "property": "coupon",
+                  "operator": "exists"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "coupon": null
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "coupon": ""
+          },
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "every where condition must hold",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy",
+              "where": [
+                {
+                  "property": "total",
+                  "operator": "gt",
+                  "value": 100
+                },
+                {
+                  "property": "currency",
+                  "operator": "eq",
+                  "value": "PKR"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "total": 500,
+            "currency": "USD"
+          },
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "total": 500,
+            "currency": "PKR"
+          },
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "any one trigger fires the message",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            },
+            {
+              "type": "event",
+              "name": "y"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "y",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "session_duration fires once the clock reaches its seconds, and once per session",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "session_duration",
+              "seconds": 30
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 29,
+          "action": "tick",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 30,
+          "action": "tick",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 31,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 60,
+          "action": "tick",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 100,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 130,
+          "action": "tick",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a session_duration loser does not fire on a later tick",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "session_duration",
+              "seconds": 10
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "session_duration",
+              "seconds": 10
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 10,
+          "action": "tick",
+          "expect": {
+            "displayed": "a",
+            "queue": []
+          }
+        },
+        {
+          "at": 11,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        },
+        {
+          "at": 20,
+          "action": "tick",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "page_url: a trailing * matches the rest of the path, and the query string is ignored",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "page_url",
+              "pattern": "/pricing*"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "page",
+          "path": "/about/pricing",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "page",
+          "path": "/pricing/team?plan=pro",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "page_url without * must match the whole path exactly",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "page_url",
+              "pattern": "/checkout"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "page",
+          "path": "/checkout/",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "page",
+          "path": "/checkout/done",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "page",
+          "path": "/checkout#top",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "page_url: * in the middle matches across slashes, and other characters are literal",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "page_url",
+              "pattern": "/blog/*/comments"
+            }
+          ]
+        },
+        {
+          "id": "dot",
+          "triggers": [
+            {
+              "type": "page_url",
+              "pattern": "/a.b"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "page",
+          "path": "/blog/2026/12/post/comments",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 2,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "page",
+          "path": "/axb",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 4,
+          "action": "page",
+          "path": "/a.b",
+          "expect": {
+            "displayed": "dot"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message with any unknown trigger type is skipped whole",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "app_open"
+            },
+            {
+              "type": "shake_device"
+            }
+          ]
+        },
+        {
+          "id": "b"
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message with an unknown kind is skipped",
+      "messages": [
+        {
+          "id": "a",
+          "kind": "CAROUSEL"
+        },
+        {
+          "id": "b"
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message with an unknown operator is skipped",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy",
+              "where": [
+                {
+                  "property": "total",
+                  "operator": "between",
+                  "value": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "buy"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "buy",
+          "properties": {
+            "total": 5
+          },
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message past its end is not shown, and the end itself counts as past",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ],
+          "endsAt": 100
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 99,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 99,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 100,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "screens: shown only while the current screen is listed",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ],
+          "screens": [
+            "cart",
+            "checkout"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "screen",
+          "name": "home",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 4,
+          "action": "screen",
+          "name": "cart",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 5,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "maxImpressions counts stored history from earlier sessions",
+      "messages": [
+        {
+          "id": "a",
+          "frequency": {
+            "maxImpressions": 3,
+            "maxPerSession": null,
+            "minIntervalSeconds": null
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        }
+      ],
+      "history": {
+        "a": {
+          "impressions": 3,
+          "lastShownAt": -3600
+        }
+      }
+    },
+    {
+      "name": "a lifetime cap of one holds across sessions",
+      "messages": [
+        {
+          "id": "a",
+          "frequency": {
+            "maxImpressions": 1,
+            "maxPerSession": null,
+            "minIntervalSeconds": null
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 100,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "maxPerSession resets when a new session starts",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ],
+          "frequency": {
+            "maxImpressions": null,
+            "maxPerSession": 1,
+            "minIntervalSeconds": null
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 2,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 10,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 11,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "minIntervalSeconds blocks a repeat until the interval has passed",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ],
+          "frequency": {
+            "maxImpressions": null,
+            "maxPerSession": null,
+            "minIntervalSeconds": 60
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start"
+        },
+        {
+          "at": 0,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 59,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 60,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "minIntervalSeconds reads the stored last-shown time",
+      "messages": [
+        {
+          "id": "a",
+          "frequency": {
+            "maxImpressions": null,
+            "maxPerSession": null,
+            "minIntervalSeconds": 3600
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 1800,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ],
+      "history": {
+        "a": {
+          "impressions": 1,
+          "lastShownAt": -1800
+        }
+      }
+    },
+    {
+      "name": "the earliest message in synced order wins, and the other is dropped rather than queued",
+      "messages": [
+        {
+          "id": "high",
+          "priority": 50
+        },
+        {
+          "id": "low",
+          "priority": 10
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "high",
+            "queue": []
+          }
+        },
+        {
+          "at": 1,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "an ineligible first match lets the next one win",
+      "messages": [
+        {
+          "id": "a",
+          "frequency": {
+            "maxImpressions": 1,
+            "maxPerSession": null,
+            "minIntervalSeconds": null
+          }
+        },
+        {
+          "id": "b"
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ],
+      "history": {
+        "a": {
+          "impressions": 1,
+          "lastShownAt": -60
+        }
+      }
+    },
+    {
+      "name": "a message on screen is never replaced; a higher-priority winner waits",
+      "messages": [
+        {
+          "id": "urgent",
+          "priority": 90,
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        },
+        {
+          "id": "welcome",
+          "priority": 10
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "welcome"
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "welcome",
+            "queue": [
+              "urgent"
+            ]
+          }
+        },
+        {
+          "at": 2,
+          "action": "dismiss",
+          "expect": {
+            "displayed": "urgent",
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message is queued once, and never while it is on screen",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "the message on screen is not queued again by its own trigger",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "app_open"
+            },
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "draining drops queued messages that are no longer eligible",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ],
+          "endsAt": 5
+        },
+        {
+          "id": "c",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "y"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "y",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b",
+              "c"
+            ]
+          }
+        },
+        {
+          "at": 10,
+          "action": "dismiss",
+          "expect": {
+            "displayed": "c",
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "draining follows synced order, not the order things were queued",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "y"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "y",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "c"
+            ]
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "c",
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 3,
+          "action": "dismiss",
+          "expect": {
+            "displayed": "b",
+            "queue": [
+              "c"
+            ]
+          }
+        },
+        {
+          "at": 4,
+          "action": "dismiss",
+          "expect": {
+            "displayed": "c",
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "eligibility is checked again when a queued message comes up",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ],
+          "screens": [
+            "home"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "screen",
+          "name": "home",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 3,
+          "action": "screen",
+          "name": "settings",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 4,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "while paused, winners are queued; resume shows the first",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "pause",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null,
+            "queue": [
+              "a"
+            ]
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": null,
+            "queue": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 2,
+          "action": "resume",
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 3,
+          "action": "dismiss",
+          "expect": {
+            "displayed": "b",
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "dismissing while paused shows nothing; resume does not replace what is on screen",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "pause",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 3,
+          "action": "resume",
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 4,
+          "action": "pause",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 5,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 6,
+          "action": "resume",
+          "expect": {
+            "displayed": "b",
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a new session empties the queue",
+      "messages": [
+        {
+          "id": "a",
+          "frequency": {
+            "maxImpressions": null,
+            "maxPerSession": 1,
+            "minIntervalSeconds": null
+          }
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 100,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a",
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a sync drops queued messages that left the list, and leaves the one on screen",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "x"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "x",
+          "properties": {},
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "b"
+            ]
+          }
+        },
+        {
+          "at": 2,
+          "action": "sync",
+          "messages": [
+            {
+              "id": "c"
+            }
+          ],
+          "expect": {
+            "displayed": "a",
+            "queue": []
+          }
+        },
+        {
+          "at": 3,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "history survives a sync: a re-added message keeps its lifetime count",
+      "messages": [
+        {
+          "id": "a",
+          "frequency": {
+            "maxImpressions": 1,
+            "maxPerSession": null,
+            "minIntervalSeconds": null
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 1,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 2,
+          "action": "sync",
+          "messages": [],
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 3,
+          "action": "sync",
+          "messages": [
+            {
+              "id": "a",
+              "frequency": {
+                "maxImpressions": 1,
+                "maxPerSession": null,
+                "minIntervalSeconds": null
+              }
+            }
+          ],
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 10,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSessionSeconds: app_open at the start of a session is dropped, not held",
+      "messages": [
+        {
+          "id": "a",
+          "conditions": {
+            "minSessionSeconds": 60
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        },
+        {
+          "at": 90,
+          "action": "tick",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSessionSeconds: an event before the time is dropped; the same event after it shows",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "viewed_item"
+            }
+          ],
+          "conditions": {
+            "minSessionSeconds": 60
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 30,
+          "action": "event",
+          "name": "viewed_item",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        },
+        {
+          "at": 61,
+          "action": "event",
+          "name": "viewed_item",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSessionSeconds: no session yet means not eligible",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "viewed_item"
+            }
+          ],
+          "conditions": {
+            "minSessionSeconds": 1
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 100,
+          "action": "event",
+          "name": "viewed_item",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSecondsSinceLastInApp: another message shown recently blocks it; after the gap it shows",
+      "messages": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "go"
+            }
+          ],
+          "conditions": {
+            "minSecondsSinceLastInApp": 300
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 10,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 100,
+          "action": "event",
+          "name": "go",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        },
+        {
+          "at": 301,
+          "action": "event",
+          "name": "go",
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSecondsSinceLastInApp: measured from stored history, across a restart",
+      "messages": [
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "go"
+            }
+          ],
+          "conditions": {
+            "minSecondsSinceLastInApp": 120
+          }
+        }
+      ],
+      "history": {
+        "z": {
+          "impressions": 1,
+          "lastShownAt": -60
+        }
+      },
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 30,
+          "action": "event",
+          "name": "go",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        },
+        {
+          "at": 61,
+          "action": "event",
+          "name": "go",
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSecondsSinceLastInApp: firing while another message is on screen drops it rather than queueing it",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "one"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "two"
+            }
+          ],
+          "conditions": {
+            "minSecondsSinceLastInApp": 60
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 5,
+          "action": "event",
+          "name": "one",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 6,
+          "action": "event",
+          "name": "two",
+          "expect": {
+            "displayed": "a",
+            "queue": []
+          }
+        },
+        {
+          "at": 20,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSecondsSinceLastInApp: a message left open past the gap still blocks, so the next does not open back to back",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "one"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "two"
+            }
+          ],
+          "conditions": {
+            "minSecondsSinceLastInApp": 30
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 5,
+          "action": "event",
+          "name": "one",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 300,
+          "action": "event",
+          "name": "two",
+          "expect": {
+            "displayed": "a",
+            "queue": []
+          }
+        },
+        {
+          "at": 310,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        },
+        {
+          "at": 320,
+          "action": "event",
+          "name": "two",
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "minSecondsSinceLastInApp counts the message's own last showing",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "go"
+            }
+          ],
+          "conditions": {
+            "minSecondsSinceLastInApp": 60
+          }
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "go",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 2,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 30,
+          "action": "event",
+          "name": "go",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        },
+        {
+          "at": 62,
+          "action": "event",
+          "name": "go",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "asksPushPermission: shown while push is not allowed",
+      "messages": [
+        {
+          "id": "a",
+          "asksPushPermission": true
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "push_permission",
+          "granted": false
+        },
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "asksPushPermission: skipped once push is allowed; other messages still show",
+      "messages": [
+        {
+          "id": "a",
+          "asksPushPermission": true
+        },
+        {
+          "id": "b"
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "push_permission",
+          "granted": true
+        },
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "asksPushPermission: a queued prompt is dropped when push is allowed meanwhile",
+      "messages": [
+        {
+          "id": "a",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "one"
+            }
+          ]
+        },
+        {
+          "id": "p",
+          "triggers": [
+            {
+              "type": "event",
+              "name": "two"
+            }
+          ],
+          "asksPushPermission": true
+        }
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": null
+          }
+        },
+        {
+          "at": 1,
+          "action": "event",
+          "name": "one",
+          "expect": {
+            "displayed": "a"
+          }
+        },
+        {
+          "at": 2,
+          "action": "event",
+          "name": "two",
+          "expect": {
+            "displayed": "a",
+            "queue": [
+              "p"
+            ]
+          }
+        },
+        {
+          "at": 3,
+          "action": "push_permission",
+          "granted": true
+        },
+        {
+          "at": 4,
+          "action": "dismiss",
+          "expect": {
+            "displayed": null,
+            "queue": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "conditions with null fields are no condition",
+      "messages": [
+        {
+          "id": "a",
+          "conditions": {
+            "minSessionSeconds": null,
+            "minSecondsSinceLastInApp": null
+          }
+        }
+      ],
+      "history": {
+        "z": {
+          "impressions": 1,
+          "lastShownAt": -1
+        }
+      },
+      "steps": [
+        {
+          "at": 0,
+          "action": "session_start",
+          "expect": {
+            "displayed": "a"
+          }
+        }
+      ]
+    }
+  ]
+}
